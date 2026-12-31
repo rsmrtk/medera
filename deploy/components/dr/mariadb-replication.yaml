@@ -1,0 +1,32 @@
+# Primary + 1 replica with asynchronous replication. Replication here is not an HA claim:
+# PITR in mariadb-operator 26.10 works only in this topology (ADR-0006).
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: medera-db
+spec:
+  replicas: 2
+  replication:
+    enabled: true
+    primary:
+      autoFailover: true
+    # The agent (binlog archiving for PITR) and the operator init container must pass the Kyverno policy too
+    agent:
+      image: ghcr.io/rsmrtk/medera/mariadb-operator:26.10.2@sha256:f4b1f260a85f52ba54e537eb18ec9f7502aaa5d3234ce84f07cc43481d6a3076
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+    initContainer:
+      image: ghcr.io/rsmrtk/medera/mariadb-operator:26.10.2@sha256:f4b1f260a85f52ba54e537eb18ec9f7502aaa5d3234ce84f07cc43481d6a3076
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+  pointInTimeRecoveryRef: { name: medera-db }

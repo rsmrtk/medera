@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: medera
+resources:
+  - db/externalsecrets.yaml
+  - db/mariadb.yaml
+  - db/sql.yaml
+  - app/backend.yaml
+  - app/frontend.yaml
+  - app/route.yaml
+  - app/ratelimit.yaml
+  - app/networkpolicy.yaml
+configMapGenerator:
+  - name: frontend-nginx
+    files: [app/nginx.conf]
+  - name: frontend-branding
+    files:
+      - app/branding/brand-index.sh
+      - app/branding/favicon.svg
+      - app/branding/logo.svg
+      - app/branding/logo-white.svg
+      - app/branding/manifest.json
+      - app/branding/medera.json

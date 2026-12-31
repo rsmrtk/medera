@@ -1,0 +1,53 @@
+# Base instance. Replication and PITR are added by the components/dr component (ADR-0006).
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: medera-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    # state: Argo never deletes the DB, even if the manifest disappears from Git
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  image: ghcr.io/rsmrtk/medera/mariadb:10.11.20@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
+  rootPasswordSecretKeyRef: { name: medera-db, key: root-password }
+  replicas: 1
+  storage:
+    size: 5Gi
+  tls:
+    enabled: true
+    required: true
+    serverCertIssuerRef: { name: cluster-internal-ca, kind: ClusterIssuer }
+    clientCertIssuerRef: { name: cluster-internal-ca, kind: ClusterIssuer }
+  myCnf: |
+    [mariadb]
+    character-set-server=utf8mb4
+    collation-server=utf8mb4_general_ci
+    # ROW is mandatory: the OpenMRS schema calls UUID() (62 places) and STATEMENT would make the replica diverge
+    binlog_format=ROW
+    # OpenMRS modules (stockmanagement and others) create triggers; with binlog on, that needs SUPER without this
+    log_bin_trust_function_creators=1
+    innodb_buffer_pool_size=384M
+    max_allowed_packet=256M
+  affinity:
+    antiAffinityEnabled: true
+  podDisruptionBudget:
+    maxUnavailable: 1
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile: { type: RuntimeDefault }
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: { drop: [ALL] }
+  volumes:
+    - { name: tmp, emptyDir: {} }
+    - { name: run, emptyDir: {} }
+  volumeMounts:
+    - { name: tmp, mountPath: /tmp }
+    - { name: run, mountPath: /run/mysqld }

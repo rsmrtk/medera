@@ -1,0 +1,51 @@
+# DR canary: every 5 minutes, writes a row to dr_canary.marker over TLS as a dedicated user,
+# then runs FLUSH BINARY LOGS. The operator agent archives only closed binlogs (~10 min cycle), and under low
+# traffic a file stays open for hours before reaching max_binlog_size (1 GB); rotating every 5 min bounds the RPO.
+# The restore test compares these rows between the source and the restored DB; RPO is computed from them too.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dr-canary
+  annotations: { argocd.argoproj.io/sync-wave: "3" }
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: canary
+              image: ghcr.io/rsmrtk/medera/mariadb:10.11.20@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
+              command: ["sh", "-c"]
+              args:
+                - >-
+                  mariadb -h medera-db-primary -u canary --ssl --ssl-ca=/tls/ca.crt --ssl-verify-server-cert dr_canary -e
+                  "CREATE TABLE IF NOT EXISTS marker (id BIGINT AUTO_INCREMENT PRIMARY KEY, ts TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3));
+                  INSERT INTO marker () VALUES (); FLUSH BINARY LOGS;"
+              env:
+                # MYSQL_PWD is read by the mariadb client; the password never appears in process arguments
+                - name: MYSQL_PWD
+                  valueFrom: { secretKeyRef: { name: medera-db, key: canary-password } }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 64Mi }
+              volumeMounts:
+                - { name: ca, mountPath: /tls, readOnly: true }
+          volumes:
+            - name: ca
+              secret: { secretName: medera-db-ca-bundle }

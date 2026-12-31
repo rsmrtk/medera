@@ -1,0 +1,14 @@
+# Data protection: replica, PITR, full backups, DR canary and a weekly restore test (ADR-0006, ADR-0007)
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - externalsecrets.yaml
+  - canary-sql.yaml
+  - backup.yaml
+  - canary.yaml
+  - restore-test.yaml
+patches:
+  - path: mariadb-replication.yaml
+configMapGenerator:
+  - name: restore-test
+    files: [restore-test.sh]

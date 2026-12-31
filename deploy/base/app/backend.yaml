@@ -1,0 +1,151 @@
+# OpenMRS admin password from OpenBao instead of the upstream compose default (applied on first schema install)
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: medera-app
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { kind: ClusterSecretStore, name: openbao-medera }
+  target: { name: medera-app, creationPolicy: Owner }
+  dataFrom:
+    - extract: { key: medera/app }
+---
+# OpenMRS state (modules, lucene, complex obs). Argo never deletes it, on prune or on Application deletion
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: medera-data
+  # application label: Velero uses it to restore the volume together with the Deployment (medera-docs runbooks/restore.md)
+  labels: { app.kubernetes.io/name: medera-backend }
+  annotations:
+    # same wave as the Deployment: local-path binds the volume only with the first pod (WaitForFirstConsumer);
+    # in an earlier wave the PVC would stay Pending and Argo would wait forever
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector: { app.kubernetes.io/name: medera-backend }
+  ports: [{ name: http, port: 8080, targetPort: http }]
+---
+# Single replica: state lives on an RWO PVC and OpenMRS has no cluster mode (ADR-0009). Recreate keeps two pods off the volume
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels: { app.kubernetes.io/name: medera-backend }
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  # the first start (DB schema, modules) exceeds the default 600 s; same limit as startupProbe (60 min)
+  progressDeadlineSeconds: 3600
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: medera-backend }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: medera-backend, app.kubernetes.io/part-of: medera }
+      annotations:
+        backup.velero.io/backup-volumes: data
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        # OpenShift-style image: tini and the Tomcat jar are accessible only to group 0. Group 0 grants no root privileges
+        runAsGroup: 0
+        fsGroup: 0
+        seccompProfile: { type: RuntimeDefault }
+      # Read-only root FS: image scripts write to /openmrs and the Tomcat directories, so copies live in emptyDir volumes
+      initContainers:
+        - name: copy-writable
+          image: ghcr.io/rsmrtk/medera/openmrs-backend:3.9.x@sha256:f003b90e8cd4e58bcb27e9b31416f75126dc5a6d9045686542da21d9e14253f5
+          command: ["sh", "-c", "cp -R /openmrs/. /w/home/ && cp -R /usr/local/tomcat/bin/. /w/bin/ && cp -R /usr/local/tomcat/conf/. /w/conf/"]
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: home, mountPath: /w/home }
+            - { name: tomcat-bin, mountPath: /w/bin }
+            - { name: tomcat-conf, mountPath: /w/conf }
+      containers:
+        - name: backend
+          image: ghcr.io/rsmrtk/medera/openmrs-backend:3.9.x@sha256:f003b90e8cd4e58bcb27e9b31416f75126dc5a6d9045686542da21d9e14253f5
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: OMRS_DB, value: mariadb }
+            - { name: OMRS_DB_HOSTNAME, value: medera-db-primary }
+            - { name: OMRS_DB_NAME, value: openmrs }
+            - { name: OMRS_DB_USERNAME, value: openmrs }
+            - name: OMRS_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: medera-db, key: openmrs-password } }
+            # TLS to the DB with certificate and hostname verification (cluster CA)
+            - { name: OMRS_DB_EXTRA_ARGS, value: "&sslMode=verify-full&serverSslCert=/tls/ca.crt" }
+            - name: OMRS_ADMIN_USER_PASSWORD
+              valueFrom: { secretKeyRef: { name: medera-app, key: admin-password } }
+            # Uploading modules through the web UI means arbitrary code execution: disabled
+            - { name: OMRS_MODULE_WEB_ADMIN, value: "false" }
+            - { name: OMRS_JAVA_MEMORY_OPTS, value: "-Xms1g -Xmx2g -XX:NewSize=128m" }
+            # JVM metrics via the OpenTelemetry Java agent from the image to Alloy (like upstream monitoring/; ADR-0013)
+            - { name: OMRS_OTEL_ENABLED, value: "true" }
+            - { name: OTEL_SERVICE_NAME, value: medera-backend }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://alloy.monitoring.svc:4318" }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+            - { name: OTEL_METRICS_EXPORTER, value: otlp }
+            - { name: OTEL_TRACES_EXPORTER, value: none }
+            - { name: OTEL_LOGS_EXPORTER, value: none }
+          securityContext: *sc
+          resources:
+            requests: { cpu: 500m, memory: 2Gi }
+            limits: { memory: 3Gi }
+          # The first start creates the schema and demo data, which takes tens of minutes: startupProbe allows up to 60 min
+          startupProbe:
+            httpGet: { path: /openmrs/health/started, port: http }
+            periodSeconds: 10
+            failureThreshold: 360
+          readinessProbe:
+            httpGet: { path: /openmrs/health/started, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /openmrs/health/alive, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - { name: home, mountPath: /openmrs }
+            - { name: data, mountPath: /openmrs/data }
+            - { name: tomcat-bin, mountPath: /usr/local/tomcat/bin }
+            - { name: tomcat-conf, mountPath: /usr/local/tomcat/conf }
+            - { name: webapps, mountPath: /usr/local/tomcat/webapps }
+            - { name: work, mountPath: /usr/local/tomcat/work }
+            - { name: temp, mountPath: /usr/local/tomcat/temp }
+            - { name: logs, mountPath: /usr/local/tomcat/logs }
+            - { name: tmp, mountPath: /tmp }
+            - { name: db-ca, mountPath: /tls, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: medera-data } }
+        - { name: home, emptyDir: { sizeLimit: 1Gi } }
+        - { name: tomcat-bin, emptyDir: { sizeLimit: 16Mi } }
+        - { name: tomcat-conf, emptyDir: { sizeLimit: 16Mi } }
+        - { name: webapps, emptyDir: { sizeLimit: 1Gi } }
+        - { name: work, emptyDir: { sizeLimit: 512Mi } }
+        - { name: temp, emptyDir: { sizeLimit: 512Mi } }
+        - { name: logs, emptyDir: { sizeLimit: 256Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 512Mi } }
+        - { name: db-ca, secret: { secretName: medera-db-ca-bundle } }

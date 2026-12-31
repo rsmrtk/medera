@@ -1,0 +1,61 @@
+# Separate least-privilege users: application, monitoring, DR canary.
+# Backups are taken by the operator (mariadb-backup) as root; this is a known gap (ADR-0006).
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: openmrs
+  annotations: { argocd.argoproj.io/sync-wave: "1", argocd.argoproj.io/sync-options: "Prune=false,Delete=false" }
+spec:
+  mariaDbRef: { name: medera-db }
+  characterSet: utf8mb4
+  collate: utf8mb4_general_ci
+  cleanupPolicy: Skip
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: openmrs
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  mariaDbRef: { name: medera-db }
+  passwordSecretKeyRef: { name: medera-db, key: openmrs-password }
+  host: "%"
+  maxUserConnections: 50
+  cleanupPolicy: Skip
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: openmrs
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  mariaDbRef: { name: medera-db }
+  privileges: ["ALL PRIVILEGES"]
+  database: openmrs
+  table: "*"
+  username: openmrs
+  host: "%"
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: monitoring
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  mariaDbRef: { name: medera-db }
+  passwordSecretKeyRef: { name: medera-db, key: monitoring-password }
+  host: "%"
+  maxUserConnections: 3
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: monitoring
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  mariaDbRef: { name: medera-db }
+  privileges: ["PROCESS", "REPLICATION CLIENT", "SELECT"]
+  database: "*"
+  table: "*"
+  username: monitoring
+  host: "%"

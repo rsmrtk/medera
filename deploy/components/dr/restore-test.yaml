@@ -1,0 +1,93 @@
+# Restore test: weekly (and via make backup-test) restores the DB with PITR into an empty instance,
+# compares canary rows (and openmrs.patient if the table exists), measures RTO and RPO, cleans up after itself.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: restore-test
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: restore-test
+rules:
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs, pointintimerecoveries, physicalbackups]
+    verbs: [get, list, watch]
+  # create cannot be limited by resourceNames, so delete is allowed only for the test instance
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs]
+    verbs: [create]
+  - apiGroups: [k8s.mariadb.com]
+    resources: [mariadbs]
+    resourceNames: [medera-db-restore-test]
+    verbs: [delete, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    resourceNames: [medera-db-0, medera-db-1, medera-db-restore-test-0]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [storage-medera-db-restore-test-0, storage-medera-db-restore-test-1]
+    verbs: [delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: restore-test
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: restore-test }
+subjects: [{ kind: ServiceAccount, name: restore-test }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore-test
+  annotations:
+    # The token is required: the job manages a temporary MariaDB through the API (rights limited by a Role)
+    checkov.io/skip1: CKV_K8S_38=restore-test uses the Kubernetes API
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  schedule: "0 3 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: restore-test
+          automountServiceAccountToken: true
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: restore-test
+              image: ghcr.io/rsmrtk/medera/alpine-k8s:1.35.12@sha256:557fa9e0d361fb4cc79188fbce28c0dfcdbc94de7d01e2634f263d20ce5850ab
+              command: ["bash", "/scripts/restore-test.sh"]
+              env:
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 20m, memory: 64Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: scripts
+              configMap: { name: restore-test }
+            - name: tmp
+              emptyDir: {}

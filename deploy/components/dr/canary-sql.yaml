@@ -1,0 +1,46 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: dr-canary
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  name: dr_canary
+  mariaDbRef: { name: medera-db }
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: canary
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  mariaDbRef: { name: medera-db }
+  passwordSecretKeyRef: { name: medera-db, key: canary-password }
+  host: "%"
+  maxUserConnections: 2
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: canary
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  mariaDbRef: { name: medera-db }
+  privileges: ["CREATE", "INSERT", "SELECT"]
+  database: dr_canary
+  table: "*"
+  username: canary
+  host: "%"
+---
+# RELOAD is needed only for FLUSH BINARY LOGS in the canary (see canary.yaml)
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: canary-reload
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  mariaDbRef: { name: medera-db }
+  privileges: ["RELOAD"]
+  database: "*"
+  table: "*"
+  username: canary
+  host: "%"

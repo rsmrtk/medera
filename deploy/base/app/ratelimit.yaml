@@ -1,0 +1,15 @@
+# Request rate limiting at the edge (local limit in each Envoy pod). Password guessing is also
+# slowed down by OpenMRS itself, which locks an account after 7 failed logins (upstream setting).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: medera-ratelimit
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: medera }
+  rateLimit:
+    type: Local
+    local:
+      rules:
+        # The SPA fetches several hundred files on first load: the limit leaves headroom for that
+        - limit: { requests: 400, unit: Second }

@@ -1,0 +1,65 @@
+# Full physical backups (mariadb-backup) plus a binlog archive for PITR, both in Garage with SSE-C.
+# CA for TLS to Garage: the same internal CA that signed the DB server certificate.
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: PhysicalBackup
+metadata:
+  name: medera-db
+  # DB wave: the binlog archive looks for this resource; without it MariaDB never becomes Ready and Argo stays on wave 0
+  annotations: { argocd.argoproj.io/sync-wave: "0" }
+spec:
+  mariaDbRef: { name: medera-db }
+  schedule:
+    cron: "0 */6 * * *"
+    immediate: true
+  compression: bzip2
+  maxRetention: 168h
+  storage:
+    s3:
+      bucket: medera-db
+      prefix: physical
+      endpoint: garage.garage.svc:3443
+      region: garage
+      accessKeyIdSecretKeyRef: { name: medera-db-s3, key: access-key-id }
+      secretAccessKeySecretKeyRef: { name: medera-db-s3, key: secret-access-key }
+      tls:
+        enabled: true
+        caSecretKeyRef: { name: medera-db-ca-bundle, key: ca.crt }
+      ssec:
+        customerKeySecretKeyRef: { name: medera-db-s3, key: customer-key }
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile: { type: RuntimeDefault }
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: { drop: [ALL] }
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: PointInTimeRecovery
+metadata:
+  name: medera-db
+  annotations: { argocd.argoproj.io/sync-wave: "0" }
+spec:
+  physicalBackupRef: { name: medera-db }
+  storage:
+    s3:
+      bucket: medera-db
+      prefix: binlog
+      endpoint: garage.garage.svc:3443
+      region: garage
+      accessKeyIdSecretKeyRef: { name: medera-db-s3, key: access-key-id }
+      secretAccessKeySecretKeyRef: { name: medera-db-s3, key: secret-access-key }
+      tls:
+        enabled: true
+        caSecretKeyRef: { name: medera-db-ca-bundle, key: ca.crt }
+      ssec:
+        customerKeySecretKeyRef: { name: medera-db-s3, key: customer-key }
+  compression: gzip
+  archiveTimeout: 1h
+  strictMode: false

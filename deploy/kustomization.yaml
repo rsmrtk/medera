@@ -1,0 +1,6 @@
+# The complete application. Both environments deploy exactly this, pinned by commit SHA in medera-envs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: medera
+resources: [base]
+components: [components/dr]
