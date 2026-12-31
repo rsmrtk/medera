@@ -70,7 +70,7 @@ spec:
       initContainers:
         - name: copy-writable
           image: ghcr.io/rsmrtk/medera/openmrs-backend:3.9.x@sha256:f003b90e8cd4e58bcb27e9b31416f75126dc5a6d9045686542da21d9e14253f5
-          command: ["sh", "-c", "cp -R /openmrs/. /w/home/ && cp -R /usr/local/tomcat/bin/. /w/bin/ && cp -R /usr/local/tomcat/conf/. /w/conf/"]
+          command: ["sh", "-c", "cp -R /openmrs/. /w/home/ && cp -R /usr/local/tomcat/bin/. /w/bin/ && cp -R /usr/local/tomcat/conf/. /w/conf/ && sh /branding/brand-server.sh"]
           securityContext: &sc
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -82,6 +82,9 @@ spec:
             - { name: home, mountPath: /w/home }
             - { name: tomcat-bin, mountPath: /w/bin }
             - { name: tomcat-conf, mountPath: /w/conf }
+            - { name: tomcat-brand, mountPath: /w/brand }
+            - { name: tmp, mountPath: /tmp }
+            - { name: branding, mountPath: /branding, readOnly: true }
       containers:
         - name: backend
           image: ghcr.io/rsmrtk/medera/openmrs-backend:3.9.x@sha256:f003b90e8cd4e58bcb27e9b31416f75126dc5a6d9045686542da21d9e14253f5
@@ -132,6 +135,7 @@ spec:
             - { name: data, mountPath: /openmrs/data }
             - { name: tomcat-bin, mountPath: /usr/local/tomcat/bin }
             - { name: tomcat-conf, mountPath: /usr/local/tomcat/conf }
+            - { name: tomcat-brand, mountPath: /usr/local/tomcat/brand, readOnly: true }
             - { name: webapps, mountPath: /usr/local/tomcat/webapps }
             - { name: work, mountPath: /usr/local/tomcat/work }
             - { name: temp, mountPath: /usr/local/tomcat/temp }
@@ -143,6 +147,8 @@ spec:
         - { name: home, emptyDir: { sizeLimit: 1Gi } }
         - { name: tomcat-bin, emptyDir: { sizeLimit: 16Mi } }
         - { name: tomcat-conf, emptyDir: { sizeLimit: 16Mi } }
+        - { name: tomcat-brand, emptyDir: { sizeLimit: 16Mi } }
+        - { name: branding, configMap: { name: backend-branding } }
         - { name: webapps, emptyDir: { sizeLimit: 1Gi } }
         - { name: work, emptyDir: { sizeLimit: 512Mi } }
         - { name: temp, emptyDir: { sizeLimit: 512Mi } }

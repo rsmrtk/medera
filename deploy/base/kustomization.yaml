@@ -21,3 +21,9 @@ configMapGenerator:
       - app/branding/logo-white.svg
       - app/branding/manifest.json
       - app/branding/medera.json
+  - name: backend-branding
+    files:
+      - app/branding/brand-server.sh
+      - app/branding/favicon.svg
+      - app/branding/logo.svg
+      - app/branding/mark.png
