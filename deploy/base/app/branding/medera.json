@@ -1,12 +1,32 @@
 {
+  "core": {
+    "Translation overrides": {
+      "en": {
+        "serverStartingUpExplainer": "This can take a few minutes. Medera will open automatically when the server is ready."
+      }
+    }
+  },
   "@openmrs/esm-styleguide": {
     "Brand color #1": "#2c3e8c",
     "Brand color #2": "#1c2960",
     "Brand color #3": "#3d52b0",
     "implementationName": "Medera",
-    "logo": { "src": "${openmrsSpaBase}/branding/logo.svg", "alt": "Medera" }
+    "logo": {
+      "src": "${openmrsSpaBase}/branding/logo.svg",
+      "alt": "Medera"
+    }
   },
   "@openmrs/esm-primary-navigation-app": {
-    "logo": { "src": "${openmrsSpaBase}/branding/logo-white.svg", "alt": "Medera" }
+    "logo": {
+      "src": "${openmrsSpaBase}/branding/logo-white.svg",
+      "alt": "Medera"
+    }
+  },
+  "@openmrs/esm-user-onboarding-app": {
+    "Translation overrides": {
+      "en": {
+        "modalDescription": "Find walkthroughs and video tutorials on some of the core features of Medera."
+      }
+    }
   }
 }
