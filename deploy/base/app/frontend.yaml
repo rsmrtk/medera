@@ -47,6 +47,7 @@ spec:
             limits: { memory: 128Mi }
           volumeMounts:
             - { name: html, mountPath: /w }
+            - { name: tmp, mountPath: /tmp }
             - { name: branding, mountPath: /branding, readOnly: true }
       containers:
         - name: frontend

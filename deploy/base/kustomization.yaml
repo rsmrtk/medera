@@ -27,3 +27,5 @@ configMapGenerator:
       - app/branding/favicon.svg
       - app/branding/logo.svg
       - app/branding/mark.png
+      - app/branding/wordmark.png
+      - app/branding/bar.png

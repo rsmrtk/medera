@@ -1,7 +1,7 @@
 {
   "name": "Medera",
   "short_name": "Medera",
-  "description": "Medera electronic medical records, built on OpenMRS 3",
+  "description": "Medera electronic medical records",
   "start_url": "/openmrs/spa/",
   "display": "standalone",
   "background_color": "#ffffff",

@@ -70,7 +70,14 @@ spec:
       initContainers:
         - name: copy-writable
           image: ghcr.io/rsmrtk/medera/openmrs-backend:3.9.x@sha256:f003b90e8cd4e58bcb27e9b31416f75126dc5a6d9045686542da21d9e14253f5
-          command: ["sh", "-c", "cp -R /openmrs/. /w/home/ && cp -R /usr/local/tomcat/bin/. /w/bin/ && cp -R /usr/local/tomcat/conf/. /w/conf/ && sh /branding/brand-server.sh"]
+          command:
+            - sh
+            - -c
+            - >-
+              cp -R /openmrs/. /w/home/ &&
+              cp -R /usr/local/tomcat/bin/. /w/bin/ &&
+              cp -R /usr/local/tomcat/conf/. /w/conf/ &&
+              sh /branding/brand-server.sh
           securityContext: &sc
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
