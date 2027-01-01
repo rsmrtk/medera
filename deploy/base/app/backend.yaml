@@ -123,9 +123,23 @@ spec:
           resources:
             requests: { cpu: 500m, memory: 2Gi }
             limits: { memory: 3Gi }
-          # The first start creates the schema and demo data, which takes tens of minutes: startupProbe allows up to 60 min
+          # The first start creates the schema and demo data, which takes tens of minutes: startupProbe allows up to 60 min.
+          # If the DB disappears during a start, OpenMRS logs this error, answers 503 and never retries. The probe then
+          # stops the container, and the next start waits for the DB. The log is rotated on start, before Tomcat answers 503.
           startupProbe:
-            httpGet: { path: /openmrs/health/started, port: http }
+            exec:
+              command:
+                - sh
+                - -c
+                - |
+                  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:8080/openmrs/health/started)
+                  [ "$code" = 200 ] && exit 0
+                  if [ "$code" = 503 ] && grep -q '^ERROR - Listener.contextInitialized' /openmrs/data/openmrs.log; then
+                    echo 'OpenMRS failed to start and does not retry: stopping the container'
+                    kill 1
+                  fi
+                  exit 1
+            timeoutSeconds: 5
             periodSeconds: 10
             failureThreshold: 360
           readinessProbe:
