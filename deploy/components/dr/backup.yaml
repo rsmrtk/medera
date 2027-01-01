@@ -12,7 +12,7 @@ spec:
     cron: "0 */6 * * *"
     immediate: true
   compression: bzip2
-  maxRetention: 24h
+  maxRetention: 168h
   storage:
     s3:
       bucket: medera-db
